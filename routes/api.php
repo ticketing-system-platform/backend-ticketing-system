@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountEmailController;
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CheckoutController;
@@ -20,6 +21,12 @@ Route::get('/events/{slug}', [EventController::class, 'show']);
 // Batas percobaan diatur di AppServiceProvider
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('/forgot-password', [AccountEmailController::class, 'forgot'])->middleware('throttle:forgot-password');
+Route::post('/reset-password', [AccountEmailController::class, 'reset'])->middleware('throttle:account-link');
+
+// Tanpa login supaya tautan bisa dibuka di perangkat lain, keamanannya lewat tanda tangan URL
+Route::post('/email/verify/{id}/{hash}', [AccountEmailController::class, 'verify'])
+    ->whereNumber('id')->middleware('throttle:account-link')->name('verification.verify');
 
 // Webhook Midtrans: dipanggil server Midtrans, keamanannya lewat signature_key
 Route::post('/midtrans/notification', MidtransNotificationController::class);
@@ -29,6 +36,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
     Route::patch('/me', [AuthController::class, 'updateProfile']);
+    Route::post('/email/verification-notification', [AccountEmailController::class, 'resend'])
+        ->middleware('throttle:verification-email');
 
     // Customer
     Route::post('/checkout', CheckoutController::class)->middleware('throttle:checkout');

@@ -9,6 +9,9 @@ use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
+/**
+ * Dipakai semua QueuedMail, karena email pesanan dan email akun berbagi batas SMTP yang sama.
+ */
 class OrderMailDelivery
 {
     private const SLOT = 'order-mail:smtp-slot';
@@ -22,7 +25,7 @@ class OrderMailDelivery
             'age_seconds' => max(0, time() - ($job->job?->payload()['createdAt'] ?? time())),
         ];
 
-        if (! $mail->acceptsStatus($mail->order->status)) {
+        if (! $mail->isCurrent()) {
             Log::warning('order_mail.stale', $context);
 
             return;
@@ -32,7 +35,7 @@ class OrderMailDelivery
         $transport = config("mail.mailers.{$mailer}.transport");
         $fallbacks = config("mail.mailers.{$mailer}.mailers", []);
         if ($transport === 'log' || in_array('log', $fallbacks, true)) {
-            $job->fail(new RuntimeException('Gunakan pengirim email yang tidak mencatat isi pesanan ke log.'));
+            $job->fail(new RuntimeException('Gunakan pengirim email yang tidak mencatat isi email ke log.'));
 
             return;
         }

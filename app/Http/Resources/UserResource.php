@@ -15,6 +15,7 @@ class UserResource extends JsonResource
             'email' => $this->email,
             'role' => $this->role,
             $this->mergeWhen($this->relationLoaded('favorites'), fn () => [
+                'email_verified' => $this->hasVerifiedEmail(),
                 'genres' => $this->genres ?? [],
                 'favorites' => $this->favorites->modelKeys(),
                 'reminders_enabled' => $this->reminders_enabled ?? true,

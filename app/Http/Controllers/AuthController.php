@@ -6,10 +6,12 @@ use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\UpdateProfileRequest;
 use App\Http\Resources\UserResource;
+use App\Mail\VerifyEmailMail;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -18,6 +20,9 @@ class AuthController extends Controller
     {
         // Pendaftar baru selalu menjadi customer
         $user = User::create([...$request->validated(), 'role' => 'customer']);
+
+        // Gangguan antrean email tidak boleh membatalkan pendaftaran. Pengguna bisa minta kirim ulang.
+        rescue(fn () => Mail::queue(new VerifyEmailMail($user)));
 
         $token = $user->createToken('auth')->plainTextToken;
 

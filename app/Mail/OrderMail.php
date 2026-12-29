@@ -3,25 +3,10 @@
 namespace App\Mail;
 
 use App\Models\Order;
-use DateTimeInterface;
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldBeEncrypted;
-use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
-use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Log;
-use Throwable;
 
-abstract class OrderMail extends Mailable implements ShouldBeEncrypted
+abstract class OrderMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
-    public int $maxExceptions = 3;
-
-    public int $timeout = 55;
-
-    public bool $deleteWhenMissingModels = true;
-
     public function __construct(public Order $order)
     {
         $this->order = $order->withoutRelations();
@@ -30,29 +15,9 @@ abstract class OrderMail extends Mailable implements ShouldBeEncrypted
 
     abstract public function acceptsStatus(string $status): bool;
 
-    /**
-     * Menunggu giliran SMTP tidak menghabiskan jatah kegagalan pengiriman.
-     */
-    public function retryUntil(): DateTimeInterface
+    public function isCurrent(): bool
     {
-        return now()->addMinutes(30);
-    }
-
-    /** @return list<int> */
-    public function backoff(): array
-    {
-        return [10, 30, 90];
-    }
-
-    /** @return list<OrderMailDelivery> */
-    public function middleware(): array
-    {
-        return [new OrderMailDelivery];
-    }
-
-    public function failed(?Throwable $exception): void
-    {
-        Log::error('order_mail.failed', ['type' => class_basename($this), 'error' => get_debug_type($exception)]);
+        return $this->acceptsStatus($this->order->status);
     }
 
     public function content(): Content
