@@ -263,3 +263,19 @@ test('check-in rejects a ticket for a different concert and requires a concert',
     $this->postJson('/api/admin/checkin', ['code' => $ticket->code])->assertJsonValidationErrors('event_id');
     expect($ticket->refresh()->checked_in_at)->toBeNull();
 });
+
+test('ticket types cannot be free because Midtrans rejects zero amounts', function () {
+    $type = concertTicket();
+    $this->actingAs(User::factory()->create(['role' => 'admin']), 'sanctum');
+    $free = ['name' => 'Gratis', 'price' => 0, 'quota' => 10];
+    $error = ['price' => 'Harga harus lebih dari Rp0'];
+
+    $this->postJson('/api/admin/ticket-types', [...$free, 'event_id' => $type->event_id])
+        ->assertUnprocessable()->assertJsonValidationErrors($error);
+    $this->putJson("/api/admin/ticket-types/{$type->id}", $free)
+        ->assertUnprocessable()->assertJsonValidationErrors($error);
+    expect(TicketType::pluck('price')->all())->toBe([100000]);
+
+    $this->putJson("/api/admin/ticket-types/{$type->id}", [...$free, 'price' => 1])
+        ->assertOk()->assertJsonPath('data.price', 1);
+});

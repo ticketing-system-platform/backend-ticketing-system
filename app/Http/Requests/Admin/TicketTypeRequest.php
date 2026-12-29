@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests\Admin;
 
-use App\Models\TicketType;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -26,7 +25,7 @@ class TicketTypeRequest extends FormRequest
     {
         $rules = [
             'name' => ['required', 'string', 'max:100'],
-            'price' => ['required', 'integer', 'min:0'],
+            'price' => ['required', 'integer', 'min:1'],
             'quota' => ['required', 'integer', 'min:1'],
         ];
 
@@ -35,6 +34,16 @@ class TicketTypeRequest extends FormRequest
         }
 
         return $rules;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'price.min' => 'Harga harus lebih dari Rp0 karena Midtrans menolak pembayaran tanpa nominal.',
+        ];
     }
 
     /**
