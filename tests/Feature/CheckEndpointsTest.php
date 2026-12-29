@@ -7,9 +7,12 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Services\MidtransService;
 use App\Services\OrderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 
@@ -567,7 +570,7 @@ test('DELETE /api/admin/ticket-types/{ticket_type} fails with 422 if orders exis
 // -------------------------------------------------------------
 
 test('POST /api/checkout creates order with pending status and increments sold', function () {
-    $this->mock(\App\Services\MidtransService::class, function ($mock) {
+    $this->mock(MidtransService::class, function ($mock) {
         $mock->shouldReceive('createSnapToken')->once()->andReturn('mock-snap-token-123');
     });
 
@@ -609,8 +612,8 @@ test('POST /api/checkout creates order with pending status and increments sold',
 });
 
 test('POST /api/checkout releases quota and fails order if Midtrans fails', function () {
-    $this->mock(\App\Services\MidtransService::class, function ($mock) {
-        $mock->shouldReceive('createSnapToken')->once()->andThrow(new \Exception('Midtrans connection timeout'));
+    $this->mock(MidtransService::class, function ($mock) {
+        $mock->shouldReceive('createSnapToken')->once()->andThrow(new Exception('Midtrans connection timeout'));
     });
 
     $user = User::factory()->create(['role' => 'customer']);
@@ -829,6 +832,41 @@ test('POST /api/midtrans/notification rejects invalid signature with 403', funct
         ->assertJson(['message' => 'Signature tidak valid.']);
 });
 
+test('Midtrans rejects malformed signature fields without processing a payment', function () {
+    $this->postJson('/api/midtrans/notification', [
+        'order_id' => ['INV-INVALID'],
+        'status_code' => '200',
+        'gross_amount' => '100000.00',
+        'signature_key' => 'invalid',
+    ])->assertForbidden();
+
+    $this->assertDatabaseCount('payments', 0);
+});
+
+test('a signed Midtrans notification with a different total leaves the order pending', function () {
+    Mail::fake();
+    config(['midtrans.server_key' => 'test-key']);
+    $order = User::factory()->create()->orders()->create([
+        'order_code' => 'INV-AMOUNT',
+        'total' => 750000,
+        'status' => 'pending',
+        'expires_at' => now()->addMinutes(30),
+    ]);
+
+    $this->postJson('/api/midtrans/notification', [
+        'order_id' => $order->order_code,
+        'status_code' => '200',
+        'gross_amount' => '750000.01',
+        'transaction_status' => 'settlement',
+        'signature_key' => hash('sha512', $order->order_code.'200'.'750000.01'.'test-key'),
+    ])->assertUnprocessable()->assertJsonValidationErrors('gross_amount');
+
+    expect($order->refresh()->status)->toBe('pending');
+    $this->assertDatabaseCount('payments', 0);
+    $this->assertDatabaseCount('tickets', 0);
+    Mail::assertNothingQueued();
+});
+
 test('POST /api/midtrans/notification processes settlement and issues tickets and sends email', function () {
     Mail::fake();
     config(['midtrans.server_key' => 'SB-Mid-server-testkey']);
@@ -880,6 +918,8 @@ test('POST /api/midtrans/notification processes settlement and issues tickets an
         'transaction_id' => 'trx-12345',
         'payment_type' => 'bank_transfer',
         'transaction_status' => 'settlement',
+        'customer_details' => ['email' => 'example@example.test'],
+        'currency' => 'IDR',
     ];
 
     $response = $this->postJson('/api/midtrans/notification', $payload);
@@ -901,6 +941,10 @@ test('POST /api/midtrans/notification processes settlement and issues tickets an
         'transaction_id' => 'trx-12345',
         'transaction_status' => 'settlement',
     ]);
+    $audit = $order->payments()->sole()->raw_response;
+    expect($audit)->not->toHaveKey('signature_key')
+        ->and($audit)->not->toHaveKey('customer_details')
+        ->and($audit['gross_amount'])->toBe('200000.00');
 
     Mail::assertQueued(PaymentSuccessMail::class, function ($mail) use ($order) {
         return $mail->order->id === $order->id;
@@ -1133,8 +1177,8 @@ test('Artisan orders:expire command runs successfully', function () {
 });
 
 test('Artisan midtrans:simulate command simulates webhook notification', function () {
-    \Illuminate\Support\Facades\Http::fake([
-        '*/api/midtrans/notification' => \Illuminate\Support\Facades\Http::response(['message' => 'OK'], 200),
+    Http::fake([
+        '*/api/midtrans/notification' => Http::response(['message' => 'OK'], 200),
     ]);
 
     $user = User::factory()->create(['role' => 'customer']);
@@ -1151,10 +1195,10 @@ test('Artisan midtrans:simulate command simulates webhook notification', functio
         'status' => 'settlement',
     ])->assertExitCode(0);
 
-    \Illuminate\Support\Facades\Http::assertSent(function ($request) use ($order) {
+    Http::assertSent(function ($request) use ($order) {
         return $request['order_id'] === $order->order_code
             && $request['transaction_status'] === 'settlement'
-            && !empty($request['signature_key']);
+            && ! empty($request['signature_key']);
     });
 });
 
@@ -1173,7 +1217,7 @@ test('Artisan user:password command updates user password and revokes tokens', f
         ->assertExitCode(0);
 
     $user->refresh();
-    expect(\Illuminate\Support\Facades\Hash::check('newsecretpassword', $user->password))->toBeTrue();
+    expect(Hash::check('newsecretpassword', $user->password))->toBeTrue();
     expect($user->tokens()->count())->toBe(0);
 
     // Test non-existing user
@@ -1381,5 +1425,3 @@ test('GET /api/admin/stats returns summary metrics for dashboard', function () {
         ->assertJsonPath('data.tickets_checked_in', 1)
         ->assertJsonStructure(['data' => ['events', 'recent_orders']]);
 });
-
-

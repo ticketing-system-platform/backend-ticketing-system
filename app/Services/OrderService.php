@@ -103,9 +103,18 @@ class OrderService
             $order = Order::where('order_code', $payload['order_id'])->lockForUpdate()->first();
 
             if (! $order) {
-                Log::warning('Notifikasi Midtrans untuk order yang tidak dikenal', $payload);
+                Log::warning('Notifikasi Midtrans untuk order yang tidak dikenal.', [
+                    'order_id' => $payload['order_id'],
+                ]);
 
                 return;
+            }
+
+            $total = (string) $order->total;
+            if (! in_array((string) $payload['gross_amount'], [$total, $total.'.0', $total.'.00'], true)) {
+                throw ValidationException::withMessages([
+                    'gross_amount' => 'Nominal pembayaran tidak sesuai dengan total pesanan.',
+                ]);
             }
 
             // IDEMPOTEN: order yang sudah lunas tidak diproses lagi,
@@ -114,7 +123,7 @@ class OrderService
                 return;
             }
 
-            // Simpan log setiap notifikasi untuk keperluan audit/debugging
+            // Simpan hanya bidang notifikasi yang sudah divalidasi.
             $order->payments()->create([
                 'transaction_id' => $payload['transaction_id'] ?? null,
                 'payment_type' => $payload['payment_type'] ?? null,

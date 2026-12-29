@@ -1,5 +1,7 @@
 <?php
 
+$mailtrapSandbox = env('MAIL_HOST') === 'sandbox.smtp.mailtrap.io';
+
 return [
 
     /*
@@ -15,6 +17,9 @@ return [
     */
 
     'default' => env('MAIL_MAILER', 'log'),
+
+    'order_interval_seconds' => (int) env('MAIL_ORDER_INTERVAL_SECONDS', $mailtrapSandbox ? 11 : 2),
+    'node_binary' => env('MAIL_NODE_BINARY', 'node'),
 
     /*
     |--------------------------------------------------------------------------
@@ -45,7 +50,9 @@ return [
             'port' => env('MAIL_PORT', 2525),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
-            'timeout' => null,
+            'timeout' => (int) env('MAIL_TIMEOUT', 15),
+            'require_tls' => $mailtrapSandbox,
+            'ping_threshold' => $mailtrapSandbox ? 8 : 100,
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 

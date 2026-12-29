@@ -27,6 +27,7 @@ Route::post('/midtrans/notification', MidtransNotificationController::class);
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
+    Route::patch('/me', [AuthController::class, 'updateProfile']);
 
     // Customer
     Route::post('/checkout', CheckoutController::class);

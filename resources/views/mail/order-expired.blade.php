@@ -1,20 +1,9 @@
-<x-mail::message>
-# Order {{ $order->status === 'expired' ? 'Kedaluwarsa' : 'Gagal' }}
-
-Halo **{{ $order->user->name }}**,
-
-@if ($order->status === 'expired')
-Order **{{ $order->order_code }}** tidak dibayar sampai batas waktu, sehingga order dibatalkan otomatis.
-@else
-Pembayaran untuk order **{{ $order->order_code }}** dibatalkan atau ditolak.
-@endif
-
-Tiket yang sempat dipesan sudah dikembalikan ke kuota. Jika masih ingin hadir, silakan pesan ulang.
-
-<x-mail::button :url="$eventsUrl">
-Lihat Event
-</x-mail::button>
-
-Salam,<br>
-{{ config('app.name') }}
-</x-mail::message>
+<p style="margin:0 0 10px">
+    @if ($expired)
+        Pembayaran belum kami terima hingga batas waktu{{ $order->expires_at ? ' pada '.$order->expires_at->copy()->timezone('Asia/Jakarta')->locale('id')->translatedFormat('j F Y, H.i').' WIB' : '' }}.
+        Pesanan Anda dibatalkan otomatis.
+    @else
+        Pembayaran Anda dibatalkan atau ditolak.
+    @endif
+    Kuota tiket sudah dikembalikan. Anda dapat memesan kembali selama tiket masih tersedia.
+</p>

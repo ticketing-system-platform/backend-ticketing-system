@@ -70,6 +70,12 @@ class MidtransService
      */
     public function isValidSignature(array $payload): bool
     {
+        foreach (['order_id', 'status_code', 'gross_amount', 'signature_key'] as $field) {
+            if (! is_string($payload[$field] ?? null) && ! is_int($payload[$field] ?? null)) {
+                return false;
+            }
+        }
+
         $keys = array_unique(array_filter([
             config('midtrans.signature_key'),
             config('midtrans.server_key'),
@@ -77,13 +83,13 @@ class MidtransService
 
         foreach ($keys as $key) {
             $expected = hash('sha512',
-                ($payload['order_id'] ?? '').
-                ($payload['status_code'] ?? '').
-                ($payload['gross_amount'] ?? '').
+                $payload['order_id'].
+                $payload['status_code'].
+                $payload['gross_amount'].
                 $key
             );
 
-            if (hash_equals($expected, (string) ($payload['signature_key'] ?? ''))) {
+            if (hash_equals($expected, (string) $payload['signature_key'])) {
                 return true;
             }
         }

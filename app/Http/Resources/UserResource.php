@@ -14,6 +14,11 @@ class UserResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'role' => $this->role,
+            $this->mergeWhen($this->relationLoaded('favorites'), fn () => [
+                'genres' => $this->genres ?? [],
+                'favorites' => $this->favorites->modelKeys(),
+                'reminders_enabled' => $this->reminders_enabled ?? true,
+            ]),
         ];
     }
 }

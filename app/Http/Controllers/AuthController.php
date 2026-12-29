@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
+use App\Http\Requests\Auth\UpdateProfileRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -19,7 +21,7 @@ class AuthController extends Controller
 
         $token = $user->createToken('auth')->plainTextToken;
 
-        return (new UserResource($user))
+        return (new UserResource($user->load('favorites:id')))
             ->additional(['token' => $token])
             ->response()
             ->setStatusCode(201);
@@ -38,7 +40,7 @@ class AuthController extends Controller
 
         $token = $user->createToken('auth')->plainTextToken;
 
-        return (new UserResource($user))->additional(['token' => $token]);
+        return (new UserResource($user->load('favorites:id')))->additional(['token' => $token]);
     }
 
     // POST /api/logout
@@ -52,6 +54,28 @@ class AuthController extends Controller
 
     public function me(Request $request)
     {
-        return new UserResource($request->user());
+        return new UserResource($request->user()->load('favorites:id'));
+    }
+
+    public function updateProfile(UpdateProfileRequest $request): UserResource
+    {
+        $user = $request->user();
+        $data = $request->validated();
+
+        DB::transaction(function () use ($user, $data) {
+            foreach (['name', 'genres', 'reminders_enabled'] as $field) {
+                if (array_key_exists($field, $data)) {
+                    $user->{$field} = $data[$field];
+                }
+            }
+            if ($user->isDirty()) {
+                $user->save();
+            }
+            if (isset($data['favorites'])) {
+                $user->favorites()->sync($data['favorites']);
+            }
+        });
+
+        return new UserResource($user->load('favorites:id'));
     }
 }

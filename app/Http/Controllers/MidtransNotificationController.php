@@ -4,28 +4,32 @@ namespace App\Http\Controllers;
 
 use App\Services\MidtransService;
 use App\Services\OrderService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 
 class MidtransNotificationController extends Controller
 {
-    // POST /api/midtrans/notification (dipanggil oleh server Midtrans, tanpa login)
-    public function __invoke(Request $request, MidtransService $midtrans, OrderService $orders)
+    public function __invoke(Request $request, MidtransService $midtrans, OrderService $orders): JsonResponse
     {
-        $payload = $request->all();
+        $payload = $request->json()->all();
 
-        //Rekan payload ke storage/logs/laravel.log
-        Log::info('Midtrans Notification Payload:', $payload);
-
-        // 1. Tolak request yang bukan dari Midtrans
         if (! $midtrans->isValidSignature($payload)) {
             return response()->json(['message' => 'Signature tidak valid.'], 403);
         }
 
-        // 2. Proses status pembayaran
-        $orders->handleNotification($payload);
+        $notification = validator($payload, [
+            'order_id' => ['required', 'string', 'max:255'],
+            'gross_amount' => ['required', 'numeric'],
+            'status_code' => ['required', 'digits:3'],
+            'transaction_status' => ['required', 'string', 'max:50'],
+            'transaction_id' => ['nullable', 'string', 'max:255'],
+            'payment_type' => ['nullable', 'string', 'max:100'],
+            'fraud_status' => ['sometimes', 'string', 'max:50'],
+            'currency' => ['sometimes', 'in:IDR'],
+        ])->validate();
 
-        // 3. Balas 200 agar Midtrans tidak mengirim ulang notifikasi
+        $orders->handleNotification($notification);
+
         return response()->json(['message' => 'OK']);
     }
 }
