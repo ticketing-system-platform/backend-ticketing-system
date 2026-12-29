@@ -738,7 +738,8 @@ Karena frontend dan API berada di domain yang sama, browser tidak memerlukan izi
 flowchart LR
     subgraph VPS [VPS Ubuntu 26.04]
         N[Nginx] -->|"/ dan /assets"| F[frontend/dist<br/>file statis React]
-        N -->|"/api dan /storage"| P[PHP-FPM<br/>Laravel]
+        N -->|"/images dan /storage"| S[backend/public<br/>foto konser dan banner]
+        N -->|"/api"| P[PHP-FPM<br/>Laravel]
         P --> DB[(MySQL)]
         W[Supervisor<br/>queue:work] --> DB
         C[cron<br/>schedule:run] --> DB
@@ -767,46 +768,69 @@ Yang perlu disiapkan:
 |---|---|
 | VPS | Image **Ubuntu 26.04 LTS**, RAM **2 GB**, 1 vCPU, disk 20 GB+, akses `root` lewat SSH |
 | Domain | Domain atau subdomain yang DNS-nya bisa diatur, mis. `tiket.domainanda.com` |
-| Repositori GitHub | Paling mudah publik (lihat catatan repo privat di Langkah 1) |
+| Dua repositori GitHub (backend dan frontend) | Paling mudah publik (lihat catatan repo privat di Langkah 1) |
 | Key Midtrans Sandbox & Mailtrap | Sama dengan yang dipakai di laptop |
 
-Isi folder `deploy/` di proyek ini:
+Isi folder `backend/deploy/`:
 
 | File | Dipasang ke | Fungsi |
 |---|---|---|
-| `deploy/nginx.conf` | `/etc/nginx/sites-available/tiket-event` | Web server: React + API dalam satu domain |
-| `deploy/supervisor.conf` | `/etc/supervisor/conf.d/tiket-event-worker.conf` | Queue worker (email) |
-| `deploy/cron` | `/etc/cron.d/tiket-event` | Scheduler (expire otomatis) |
-| `deploy/deploy.sh` | Dijalankan langsung | Deploy ulang setelah ada perubahan kode |
+| `backend/deploy/nginx.conf` | `/etc/nginx/sites-available/tiket-event` | Web server: React + API dalam satu domain |
+| `backend/deploy/supervisor.conf` | `/etc/supervisor/conf.d/tiket-event-worker.conf` | Queue worker (email) |
+| `backend/deploy/cron` | `/etc/cron.d/tiket-event` | Scheduler (expire otomatis) |
+| `backend/deploy/deploy.sh` | Dijalankan langsung | Deploy ulang setelah ada perubahan kode |
 
 > ✅ **Sudah digladi.** Perintah di Langkah 3–12 sudah dijalankan pada VPS tiruan (Ubuntu 26.04.1 + systemd di Docker:
 > PHP 8.5.4, Node 24.22, MySQL 8.4.11, Nginx 1.28.3). Smoke test Playwright terhadap VPS itu lulus **15/15**.
 > Yang juga dicoba: `deploy.sh`, cron meng-expire order, email lewat Supervisor, dan semua layanan hidup lagi setelah reboot.
 > Yang **tidak** bisa digladi tanpa VPS dan domain sungguhan: DNS, firewall `ufw`, swap, HTTPS Certbot, dan webhook yang
 > dikirim Midtrans langsung lewat internet ke VPS.
+>
+> **Perubahan 30 Desember 2026** (dua repositori dan `location /images/`) diuji terpisah di Ubuntu 26.04: 112 foto
+> dilayani Nginx 1.28.3, dan `deploy.sh` dijalankan dengan Git sungguhan tetapi `composer`, `npm`, dan `php` tiruan.
+> Gladi penuh Langkah 3–12 dengan tata letak baru ini belum diulang.
 
 ### Langkah 1 — Simpan kode di GitHub (di laptop)
 
-Buat repositori kosong di GitHub (tanpa README), lalu dari folder proyek:
+`backend` dan `frontend` adalah **dua repositori Git terpisah**. Gabungkan dulu pekerjaan Anda ke branch `main`, lalu
+push keduanya dari folder proyek:
 
 ```bash
-git init
-git add .
-git status                       # pastikan TIDAK ada .env, vendor/, node_modules/, dan CLAUDE.md
-git commit -m "Final project Tiket Event"
-git branch -M main
-git remote add origin https://github.com/USERNAME/tiket-event.git
-git push -u origin main
+cd backend
+git status                       # pastikan TIDAK ada .env, vendor/, dan node_modules/
+git push origin main
+
+cd ../frontend
+git status
+git push origin main
 ```
 
 💡 **Penjelasan:**
-- `.env` backend dan frontend diabaikan oleh `.gitignore` di foldernya masing-masing. `.gitignore` di folder utama
-  mengabaikan `CLAUDE.md`, karena file catatan itu berisi key Midtrans & Mailtrap.
-- `.gitattributes` memaksa file di `deploy/` memakai line ending **LF**. Skrip `.sh` ber-line ending CRLF (Windows)
+- VPS mengambil branch `main`. Pekerjaan di branch lain yang belum digabung tidak ikut ter-deploy.
+- File konfigurasi server ada di `backend/deploy/`, jadi ikut ter-push bersama repositori backend. Folder `deploy/` di
+  akar proyek laptop hanya salinannya, ditambah skrip Sandbox untuk komputer lokal.
+- `.env` backend dan frontend diabaikan oleh `.gitignore` di foldernya masing-masing.
+- `backend/.gitattributes` memaksa file memakai line ending **LF**. Skrip `.sh` ber-line ending CRLF (Windows)
   gagal dijalankan di Linux dengan error `$'\r': command not found`.
-- **Repo privat:** VPS butuh izin membaca repo. Di VPS jalankan `ssh-keygen -t ed25519`, tempel isi
-  `~/.ssh/id_ed25519.pub` ke GitHub → repo → **Settings → Deploy keys**, lalu clone dengan URL
-  `git@github.com:USERNAME/tiket-event.git`.
+- **Repo privat:** VPS butuh izin membaca kedua repo, dan satu *deploy key* GitHub hanya berlaku untuk **satu** repo.
+  Di VPS buat dua kunci (`ssh-keygen -t ed25519 -f ~/.ssh/backend`, lalu `-f ~/.ssh/frontend`), tempel masing-masing
+  `.pub` ke GitHub → repo yang sesuai → **Settings → Deploy keys**, lalu isi `~/.ssh/config`:
+
+  ```text
+  Host github-backend
+      HostName github.com
+      User git
+      IdentityFile ~/.ssh/backend
+      IdentitiesOnly yes
+
+  Host github-frontend
+      HostName github.com
+      User git
+      IdentityFile ~/.ssh/frontend
+      IdentitiesOnly yes
+  ```
+
+  Di Langkah 6, ganti `https://github.com/` dengan `git@github-backend:` atau `git@github-frontend:`.
 
 ### Langkah 2 — Sewa VPS & arahkan domain
 
@@ -818,7 +842,7 @@ git push -u origin main
 > ⚠️ **Hanya tersedia Ubuntu 24.04?** PHP bawaannya 8.3, padahal `composer.lock` proyek ini butuh **PHP 8.4+**
 > (paket Symfony 8). Tambahkan `sudo add-apt-repository ppa:ondrej/php` sebelum Langkah 4, lalu ganti
 > `php-fpm php-cli php-mysql ...` menjadi `php8.4-fpm php8.4-cli php8.4-mysql php8.4-mbstring php8.4-xml php8.4-curl
-> php8.4-zip php8.4-bcmath php8.4-intl`. Langkah lain sama. *(Varian ini belum digladi.)*
+> php8.4-zip php8.4-bcmath php8.4-intl php8.4-gd`. Langkah lain sama. *(Varian ini belum digladi.)*
 
 ### Langkah 3 — Login & amankan server
 
@@ -867,7 +891,7 @@ curl -fsSL https://deb.nodesource.com/setup_24.x | sudo bash -
 
 sudo apt install -y \
   nginx mysql-server \
-  php-fpm php-cli php-mysql php-mbstring php-xml php-curl php-zip php-bcmath php-intl \
+  php-fpm php-cli php-mysql php-mbstring php-xml php-curl php-zip php-bcmath php-intl php-gd \
   composer nodejs git unzip acl supervisor cron \
   certbot python3-certbot-nginx
 
@@ -880,9 +904,9 @@ composer -V
 |---|---|
 | `nginx` | Web server: melayani file React dan meneruskan `/api` ke PHP |
 | `mysql-server` | Database |
-| `php-fpm` + ekstensi | Menjalankan Laravel (`php-mysql` untuk MySQL, `php-curl` untuk Midtrans, dll.) |
+| `php-fpm` + ekstensi | Menjalankan Laravel (`php-mysql` untuk MySQL, `php-curl` untuk Midtrans, `php-gd` untuk poster di email, dll.) |
 | `composer` | Memasang dependency PHP |
-| `nodejs` | Build React (`npm` ikut terpasang) |
+| `nodejs` | Build React (`npm` ikut terpasang) dan membuat gambar QR di email tiket |
 | `git`, `unzip` | Mengambil kode dari GitHub; `unzip` dipakai Composer |
 | `acl` | Memberi izin tulis folder untuk dua user sekaligus (Langkah 7) |
 | `supervisor` | Menjaga queue worker tetap hidup |
@@ -913,8 +937,13 @@ mengakses database `tiket_event`. Hindari karakter `#`, spasi, dan tanda kutip d
 ```bash
 sudo mkdir -p /var/www/tiket-event
 sudo chown deploy:deploy /var/www/tiket-event
-git clone https://github.com/USERNAME/tiket-event.git /var/www/tiket-event
+cd /var/www/tiket-event
+git clone https://github.com/ticketing-system-platform/backend-ticketing-system.git backend
+git clone https://github.com/ticketing-system-platform/ticketing-system-frontend.git frontend
 ```
+
+💡 Nama folder harus persis `backend` dan `frontend`, bersebelahan. Nginx, Supervisor, cron, `deploy.sh`, dan pembuat QR
+di email tiket mengandalkan susunan ini.
 
 ### Langkah 7 — Siapkan backend
 
@@ -959,7 +988,7 @@ Lanjutkan:
 ```bash
 php artisan key:generate
 php artisan migrate --force
-php artisan db:seed --force                  # data demo: 5 event + akun admin & budi
+php artisan db:seed --force                  # data demo: 56 konser + akun admin & budi
 php artisan user:password admin@tiket.test   # WAJIB: ganti password demo
 php artisan user:password budi@tiket.test
 php artisan storage:link
@@ -1025,7 +1054,8 @@ class ChangeUserPassword extends Command
   (PHP-FPM, worker, cron). Dengan `chmod` biasa, file log yang dibuat satu user sering tidak bisa ditulis user lain,
   hasilnya error 500 `Permission denied`. Opsi `-d` (*default*) membuat izin itu ikut berlaku untuk file baru.
 - `APP_DEBUG=false` **wajib**. Jika `true`, halaman error menampilkan isi konfigurasi, termasuk Server Key Midtrans.
-- `APP_URL` dipakai untuk membentuk URL banner (`/storage/banners/...`). `FRONTEND_URL` dipakai untuk link di email.
+- `APP_URL` dipakai untuk membentuk URL banner (`/storage/banners/...`) dan foto konser bawaan (`/images/concerts/...`).
+  Alamat foto bawaan disimpan ke database saat `db:seed`, jadi isi `APP_URL` **sebelum** menjalankannya. `FRONTEND_URL` dipakai untuk link di email.
 - `MIDTRANS_NOTIFICATION_URL` membuat Midtrans mengirim webhook transaksi dari server ini ke VPS
   (header `X-Override-Notification`, lihat `MidtransService`). Notification URL di dashboard tetap menunjuk ke ngrok
   laptop, sehingga laptop dan VPS bisa berjalan bersamaan dengan satu akun Sandbox.
@@ -1066,7 +1096,7 @@ npm run build                    # hasil di frontend/dist
 ### Langkah 9 — Konfigurasi Nginx
 
 ```bash
-cd /var/www/tiket-event
+cd /var/www/tiket-event/backend
 sudo cp deploy/nginx.conf /etc/nginx/sites-available/tiket-event
 sudo nano /etc/nginx/sites-available/tiket-event        # ganti tiket.domainanda.com dengan domain Anda
 sudo ln -s /etc/nginx/sites-available/tiket-event /etc/nginx/sites-enabled/
@@ -1077,7 +1107,7 @@ sudo systemctl reload nginx
 
 Buka `http://tiket.domainanda.com`: beranda sudah tampil (masih HTTP).
 
-📄 `deploy/nginx.conf`
+📄 `backend/deploy/nginx.conf`
 
 ```nginx
 # Nginx untuk Tiket Event: frontend React dan API Laravel dalam SATU domain.
@@ -1086,7 +1116,7 @@ Buka `http://tiket.domainanda.com`: beranda sudah tampil (masih HTTP).
 # Karena satu domain, browser tidak perlu izin CORS.
 #
 # Pasang di VPS (ganti dulu tiket.domainanda.com dengan domain Anda):
-#   sudo cp deploy/nginx.conf /etc/nginx/sites-available/tiket-event
+#   sudo cp /var/www/tiket-event/backend/deploy/nginx.conf /etc/nginx/sites-available/tiket-event
 server {
     listen 80;
     listen [::]:80;
@@ -1114,6 +1144,13 @@ server {
         try_files $uri =404;
     }
 
+    # Foto konser bawaan, ikut tersimpan di repositori backend (backend/public/images)
+    location /images/ {
+        root /var/www/tiket-event/backend/public;
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=604800";    # 7 hari, karena namanya tanpa hash
+    }
+
     # Satu-satunya file PHP yang boleh dijalankan
     location = /index.php {
         root /var/www/tiket-event/backend/public;
@@ -1139,6 +1176,8 @@ server {
 - `root` menunjuk ke `frontend/dist`. Folder `backend/` tidak bisa diakses langsung dari browser, jadi `.env` aman.
 - `location /api/` meneruskan semua request API ke `backend/public/index.php` lewat PHP-FPM. Hanya file itu yang boleh
   dijalankan sebagai PHP.
+- `location /images/` dan `/storage/` mengambil foto dari `backend/public`. Tanpa blok ini, permintaan foto jatuh ke
+  `location /` dan dijawab dengan `index.html`, sehingga gambar tampak rusak walau statusnya 200.
 - `location /` dengan `try_files ... /index.html`: path seperti `/my-tickets` bukan file sungguhan, jadi Nginx
   menjawabnya dengan `index.html`, lalu React Router yang menampilkan halamannya. Tanpa baris ini, refresh halaman = 404.
 - `/run/php/php-fpm.sock` selalu menunjuk ke PHP-FPM versi yang terpasang, jadi config tidak perlu diubah saat PHP di-upgrade.
@@ -1165,7 +1204,7 @@ Certbot butuh DNS yang sudah mengarah ke VPS (Langkah 2) dan port 80 yang terbuk
 ### Langkah 11 — Queue worker & scheduler
 
 ```bash
-cd /var/www/tiket-event
+cd /var/www/tiket-event/backend
 sudo cp deploy/supervisor.conf /etc/supervisor/conf.d/tiket-event-worker.conf
 sudo supervisorctl reread
 sudo supervisorctl update
@@ -1174,14 +1213,14 @@ sudo supervisorctl status        # tiket-event-worker   RUNNING
 sudo cp deploy/cron /etc/cron.d/tiket-event
 ```
 
-📄 `deploy/supervisor.conf`
+📄 `backend/deploy/supervisor.conf`
 
 ```ini
 ; Queue worker Laravel: mengirim email dari antrean (tabel jobs).
 ; Supervisor menjalankannya terus-menerus dan menyalakannya lagi jika berhenti.
 ;
 ; Pasang di VPS:
-;   sudo cp deploy/supervisor.conf /etc/supervisor/conf.d/tiket-event-worker.conf
+;   sudo cp /var/www/tiket-event/backend/deploy/supervisor.conf /etc/supervisor/conf.d/tiket-event-worker.conf
 [program:tiket-event-worker]
 command=php /var/www/tiket-event/backend/artisan queue:work --sleep=3 --tries=3 --max-time=3600
 user=www-data
@@ -1194,14 +1233,14 @@ redirect_stderr=true
 stdout_logfile=/var/www/tiket-event/backend/storage/logs/worker.log
 ```
 
-📄 `deploy/cron`
+📄 `backend/deploy/cron`
 
 ```text
 # Scheduler Laravel: setiap menit menjalankan jadwal di routes/console.php
 # (orders:expire = batalkan order pending yang lewat batas waktu bayar).
 #
 # Pasang di VPS:
-#   sudo cp deploy/cron /etc/cron.d/tiket-event
+#   sudo cp /var/www/tiket-event/backend/deploy/cron /etc/cron.d/tiket-event
 #
 # menit jam tgl bln hari  user      perintah
 *       *   *   *   *     www-data  cd /var/www/tiket-event/backend && php artisan schedule:run >> /dev/null 2>&1
@@ -1258,22 +1297,39 @@ Tempat melihat log saat ada masalah:
 Alurnya selalu sama: ubah kode di laptop → commit & push ke GitHub → jalankan skrip ini di VPS.
 
 ```bash
-bash /var/www/tiket-event/deploy/deploy.sh
+bash /var/www/tiket-event/backend/deploy/deploy.sh
 ```
 
-📄 `deploy/deploy.sh`
+📄 `backend/deploy/deploy.sh`
 
 ```bash
 #!/usr/bin/env bash
 # Deploy ulang setelah ada perubahan kode yang sudah di-push ke GitHub.
+# Backend dan frontend adalah DUA repositori Git yang diletakkan bersebelahan:
+#   /var/www/tiket-event/backend
+#   /var/www/tiket-event/frontend
 # Jalankan di VPS sebagai user deploy:
-#   bash /var/www/tiket-event/deploy/deploy.sh
+#   bash /var/www/tiket-event/backend/deploy/deploy.sh
 set -euo pipefail                 # berhenti di perintah pertama yang gagal
 
-cd "$(dirname "$0")/.."           # pindah ke folder proyek (induk folder deploy/)
+cd "$(dirname "$0")/../.."        # pindah ke folder proyek (induk backend/ dan frontend/)
 
-echo "==> 1/4 Ambil kode terbaru dari GitHub"
-git pull --ff-only
+echo "==> 1/4 Ambil kode terbaru kedua repositori dari GitHub"
+# Periksa keduanya dulu. Jika salah satu bermasalah, tidak ada kode yang berubah.
+for repo in backend frontend; do
+    if [ ! -e "$repo/.git" ]; then
+        echo "GAGAL: $PWD/$repo bukan repositori Git." >&2
+        exit 1
+    fi
+    git -C "$repo" fetch
+    if ! git -C "$repo" diff --quiet HEAD || ! git -C "$repo" merge-base --is-ancestor HEAD '@{upstream}'; then
+        echo "GAGAL: ada kode yang diubah langsung di server. Cek: git -C $PWD/$repo status" >&2
+        exit 1
+    fi
+done
+for repo in backend frontend; do
+    git -C "$repo" merge --ff-only '@{upstream}'
+done
 
 echo "==> 2/4 Backend: dependency, migration, cache"
 cd backend
@@ -1296,10 +1352,13 @@ echo "Selesai! Aplikasi sudah memakai kode terbaru."
 💡 **Penjelasan:**
 - `set -euo pipefail` membuat skrip berhenti pada perintah pertama yang gagal, sehingga build tidak berlanjut dengan
   kode setengah jadi.
-- `git pull --ff-only` menolak jika ada file yang diubah langsung di VPS. Aturannya: **jangan edit kode di server**.
+- Kedua repositori diperiksa dulu sebelum ada yang diperbarui, supaya backend tidak terlanjur baru saat frontend gagal.
+- Skrip menolak jika ada file yang diubah langsung di VPS. Aturannya: **jangan edit kode di server**.
   Selalu lewat laptop → GitHub → `deploy.sh`.
 - `queue:restart` diperlukan karena worker menyimpan kode lama di memori. Supervisor langsung menyalakan worker baru.
 - PHP-FPM membaca file PHP yang berubah secara otomatis (OPcache memeriksa perubahan), jadi tidak perlu restart.
+- `deploy.sh` **tidak** memperbarui `/etc/nginx`, Supervisor, atau cron. Jika file itu berubah, salin lagi (Langkah 9 dan 11).
+  Certbot menulis blok HTTPS ke config Nginx di server, jadi tambahkan perubahan Nginx dengan tangan, jangan menimpanya.
 - Mengubah `.env` tidak perlu `deploy.sh`. Cukup edit, lalu jalankan `php artisan optimize` (backend) atau
   `npm run build` (frontend). Tambahkan `php artisan queue:restart` agar worker ikut membaca nilai baru.
 
@@ -1319,6 +1378,8 @@ echo "Selesai! Aplikasi sudah memakai kode terbaru."
 | Refresh `/my-tickets` menghasilkan 404 | Baris `try_files $uri $uri/ /index.html` hilang dari config Nginx |
 | Upload banner: `413 Request Entity Too Large` | `client_max_body_size` belum diatur di config Nginx |
 | Banner 404 atau URL-nya `localhost` | `APP_URL` salah atau lupa `storage:link` → perbaiki, lalu `php artisan optimize` |
+| Foto konser bawaan rusak, padahal banner unggahan tampil | Blok `location /images/` belum ada di config Nginx server → tambahkan, `sudo nginx -t`, lalu reload |
+| URL foto konser bawaan berisi `localhost` | `db:seed` dijalankan sebelum `APP_URL` diisi. Isi `APP_URL`, jalankan `php artisan optimize`, lalu perbaiki kolom `banner` di tabel `events` |
 | Mengubah `.env` backend tidak berpengaruh | Config tersimpan di cache → `php artisan optimize` |
 | Frontend masih memanggil `localhost:8000` | `frontend/.env` di VPS belum diisi sebelum build → isi, lalu `npm run build` |
 | Certbot gagal (`Timeout during connect` / `NXDOMAIN`) | DNS belum mengarah ke VPS atau port 80 tertutup → cek `nslookup` dan `sudo ufw status` |
@@ -1327,7 +1388,7 @@ echo "Selesai! Aplikasi sudah memakai kode terbaru."
 | Email tidak terkirim | Worker mati → `sudo supervisorctl status`, lalu baca `worker.log` dan `php artisan queue:failed` |
 | Order pending tidak pernah kedaluwarsa | cron tidak berjalan → cek `/etc/cron.d/tiket-event` dan `journalctl -u cron` |
 | `deploy.sh`: `$'\r': command not found` | Skrip ter-commit dengan line ending CRLF → pastikan `.gitattributes` ikut di-commit |
-| `git pull` gagal (`Not possible to fast-forward`) | Ada file yang diedit langsung di VPS → `git status`, kembalikan dengan `git checkout -- <file>` |
+| `deploy.sh`: `GAGAL: ada kode yang diubah langsung di server` | Jalankan perintah `git ... status` yang ditampilkan, simpan perubahan yang masih perlu, lalu kembalikan dengan `git checkout -- <file>` |
 
 ## 🧑‍🏫 Catatan Mengajar P10
 

@@ -171,11 +171,11 @@ php artisan test
 
 ## 📦 Konfigurasi Deployment (VPS)
 
-File deployment untuk server Linux Ubuntu (Nginx, Supervisor, Cron) tersedia di direktori `deploy/`:
-* `deploy/nginx.conf`: Konfigurasi reverse proxy satu domain untuk API Laravel & Frontend React.
+File deployment untuk server Linux Ubuntu (Nginx, Supervisor, Cron) tersedia di direktori `deploy/`. Backend dan frontend di-clone bersebelahan sebagai `/var/www/tiket-event/backend` dan `/var/www/tiket-event/frontend`. Langkah lengkapnya ada di [P10](docs/modul/P10-pengujian-bugfix-deploy.md).
+* `deploy/nginx.conf`: Konfigurasi satu domain untuk API Laravel, foto konser, banner unggahan & Frontend React.
 * `deploy/supervisor.conf`: Konfigurasi worker background process `queue:work`.
 * `deploy/cron`: Jadwal eksekusi `php artisan schedule:run` per menit.
-* `deploy/deploy.sh`: Skrip CI/CD deployment otomatis zero-downtime.
+* `deploy/deploy.sh`: Skrip deploy ulang. Memperbarui kedua repositori, menjalankan migrasi, build frontend, lalu memuat ulang worker.
 
 ---
 

@@ -77,8 +77,8 @@ npm run lint       # cek kode (oxlint)
 npm run build      # build produksi
 
 # VPS (P10)
-bash /var/www/tiket-event/deploy/deploy.sh   # deploy ulang
-sudo supervisorctl status                    # status queue worker
+bash /var/www/tiket-event/backend/deploy/deploy.sh   # deploy ulang
+sudo supervisorctl status                            # status queue worker
 ```
 
 ## D. Ide pengembangan (tugas bonus)
