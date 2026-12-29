@@ -35,6 +35,9 @@ test('the demo catalog publishes 56 concerts across 2027 with unique local banne
         if ($event['start_at'] >= '2027-03-01') {
             expect($event['banner_url'])->toEndWith("/2027/{$event['slug']}.webp");
         }
+        $thumbnail = public_path(parse_url($event['banner_thumb_url'], PHP_URL_PATH));
+        expect($thumbnail)->toBeFile()
+            ->and(filesize($thumbnail))->toBeLessThan(filesize($path));
         $images[] = hash_file('sha256', $path);
         $prices = array_column($event['ticket_types'], 'price');
         expect($prices)->toHaveCount(4)

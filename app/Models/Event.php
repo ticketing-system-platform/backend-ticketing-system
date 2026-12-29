@@ -54,4 +54,27 @@ class Event extends Model
 
         return Storage::disk('public')->url($this->banner);
     }
+
+    /**
+     * Versi kecil untuk kartu. Hanya foto katalog yang memilikinya,
+     * dibuat dengan: php artisan concerts:thumbnails
+     */
+    public function bannerThumbUrl(): ?string
+    {
+        $path = parse_url((string) $this->banner, PHP_URL_PATH) ?: '';
+
+        if (! Str::startsWith($path, '/images/concerts/') || ! is_file(public_path(self::thumbnailPath($path)))) {
+            return null;
+        }
+
+        return self::thumbnailPath($this->banner);
+    }
+
+    /**
+     * .../images/concerts/jazz.webp menjadi .../images/concerts/800/jazz.webp
+     */
+    public static function thumbnailPath(string $photo): string
+    {
+        return Str::replaceFirst('images/concerts/', 'images/concerts/800/', $photo);
+    }
 }
