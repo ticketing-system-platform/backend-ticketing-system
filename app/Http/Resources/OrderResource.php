@@ -17,6 +17,8 @@ class OrderResource extends JsonResource
             'order_code' => $this->order_code,
             'total' => $this->total,
             'status' => $this->status,
+            'needs_refund' => $this->whenHas('payment_received', fn () => $this->payment_received
+                && in_array($this->status, ['expired', 'failed'], true)),
             // snap_token hanya berguna selama order masih menunggu pembayaran
             'snap_token' => $this->when($this->status === 'pending', $this->snap_token),
             'expires_at' => $this->expires_at,

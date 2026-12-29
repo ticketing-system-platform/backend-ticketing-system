@@ -25,6 +25,7 @@ class MidtransNotificationController extends Controller
             'transaction_id' => ['nullable', 'string', 'max:255'],
             'payment_type' => ['nullable', 'string', 'max:100'],
             'fraud_status' => ['sometimes', 'string', 'max:50'],
+            'refund_amount' => ['sometimes', 'numeric'],
             'currency' => ['sometimes', 'in:IDR'],
         ])->validate();
 

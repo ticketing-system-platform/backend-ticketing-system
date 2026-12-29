@@ -19,6 +19,8 @@ class CheckinRequest extends FormRequest
     {
         return [
             'code' => ['required', 'string', 'max:50'],
+            // Konser yang sedang dijaga petugas
+            'event_id' => ['required', 'integer', 'exists:events,id'],
         ];
     }
 }

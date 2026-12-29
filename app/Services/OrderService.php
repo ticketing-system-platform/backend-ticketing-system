@@ -21,6 +21,11 @@ use Throwable;
  */
 class OrderService
 {
+    /**
+     * Order pending menahan kuota, jadi satu akun tidak boleh menumpuknya.
+     */
+    private const MAX_PENDING_ORDERS = 3;
+
     public function __construct(private MidtransService $midtrans) {}
 
     /**
@@ -31,6 +36,16 @@ class OrderService
     public function checkout(User $user, array $items): Order
     {
         $order = DB::transaction(function () use ($user, $items) {
+            // Kunci akun supaya checkout bersamaan tidak melewati batas order pending
+            User::whereKey($user->id)->lockForUpdate()->first();
+
+            if ($user->orders()->where('status', 'pending')->count() >= self::MAX_PENDING_ORDERS) {
+                throw ValidationException::withMessages([
+                    'items' => 'Anda masih memiliki '.self::MAX_PENDING_ORDERS.' pesanan yang menunggu pembayaran. '
+                        .'Selesaikan pembayarannya atau tunggu hingga kedaluwarsa.',
+                ]);
+            }
+
             $total = 0;
             $lines = [];
 
@@ -47,6 +62,12 @@ class OrderService
                 if ($ticketType->event->status !== 'published') {
                     throw ValidationException::withMessages([
                         'items' => "Tiket {$ticketType->name} belum dijual.",
+                    ]);
+                }
+
+                if (! $ticketType->event->isOnSale()) {
+                    throw ValidationException::withMessages([
+                        'items' => "Penjualan tiket {$ticketType->event->title} sudah ditutup.",
                     ]);
                 }
 
@@ -117,9 +138,15 @@ class OrderService
                 ]);
             }
 
-            // IDEMPOTEN: order yang sudah lunas tidak diproses lagi,
+            $status = $payload['transaction_status'];
+            $received = $status === 'settlement'
+                || ($status === 'capture' && ($payload['fraud_status'] ?? 'accept') === 'accept');
+            $reversed = $this->isReversal($order, $payload);
+            $partial = in_array($status, ['partial_refund', 'partial_chargeback'], true);
+
+            // IDEMPOTEN: order yang sudah lunas hanya bisa berubah karena uangnya dikembalikan,
             // jadi walaupun webhook datang berkali-kali, tiket & email tidak dobel.
-            if ($order->status === 'paid') {
+            if ($order->status === 'refunded' || ($order->status === 'paid' && ! $reversed && ! $partial)) {
                 return;
             }
 
@@ -127,28 +154,101 @@ class OrderService
             $order->payments()->create([
                 'transaction_id' => $payload['transaction_id'] ?? null,
                 'payment_type' => $payload['payment_type'] ?? null,
-                'transaction_status' => $payload['transaction_status'],
+                'transaction_status' => $status,
                 'raw_response' => $payload,
             ]);
 
-            // Order yang sudah expired/failed juga tidak diubah lagi
-            // (mencegah kuota dikembalikan dua kali)
-            if ($order->status !== 'pending') {
+            if ($reversed) {
+                $this->refund($order);
+            } elseif ($partial) {
+                Log::warning('Pengembalian dana sebagian. Tiket tetap berlaku, periksa pesanan ini.', [
+                    'order_id' => $order->order_code,
+                ]);
+            } elseif ($received) {
+                $this->acceptPayment($order);
+            } elseif ($order->status !== 'pending') {
+                // Order yang sudah ditutup tidak dibatalkan lagi (mencegah kuota kembali dua kali)
                 return;
-            }
-
-            $status = $payload['transaction_status'];
-            $fraud = $payload['fraud_status'] ?? 'accept';
-
-            if ($status === 'settlement' || ($status === 'capture' && $fraud === 'accept')) {
-                $this->markAsPaid($order);
             } elseif ($status === 'expire') {
                 $this->cancel($order, 'expired');
-            } elseif (in_array($status, ['cancel', 'deny'])) {
+            } elseif ($status === 'cancel') {
                 $this->cancel($order, 'failed');
             }
-            // Status lain (mis. "pending") cukup dicatat di tabel payments
+            // Status lain cukup dicatat di tabel payments. Termasuk "deny": hanya satu percobaan
+            // yang ditolak, dan pelanggan masih bisa membayar order yang sama sampai batas waktunya.
         });
+    }
+
+    /**
+     * Seluruh uang dikembalikan: refund, chargeback, atau pembatalan kartu yang sudah
+     * diterima. Pembatalan percobaan bayar lain pada order yang sama tidak termasuk.
+     */
+    private function isReversal(Order $order, array $payload): bool
+    {
+        if ($payload['transaction_status'] === 'cancel') {
+            return isset($payload['transaction_id'])
+                && $order->payments()->received()->where('transaction_id', $payload['transaction_id'])->exists();
+        }
+
+        return in_array($payload['transaction_status'], ['refund', 'chargeback'], true);
+    }
+
+    /**
+     * Terbitkan tiket untuk pembayaran yang diterima. Jika order terlanjur ditutup, ambil
+     * kembali kuotanya. Bila sudah tidak tersedia, admin harus mengembalikan uangnya.
+     */
+    private function acceptPayment(Order $order): void
+    {
+        if ($order->status === 'pending' || $this->reclaimQuota($order)) {
+            $this->markAsPaid($order);
+
+            return;
+        }
+
+        Log::critical('Pembayaran diterima, tetapi tiket sudah tidak tersedia. Lakukan refund di Midtrans.', [
+            'order_id' => $order->order_code,
+        ]);
+    }
+
+    private function reclaimQuota(Order $order): bool
+    {
+        // Urutan kunci sama dengan checkout untuk menghindari deadlock
+        $ticketTypes = TicketType::with('event')
+            ->whereKey($order->items->pluck('ticket_type_id'))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        foreach ($order->items as $item) {
+            $ticketType = $ticketTypes[$item->ticket_type_id];
+
+            if (! $ticketType->event->isOnSale() || $ticketType->remaining() < $item->qty) {
+                return false;
+            }
+        }
+
+        foreach ($order->items as $item) {
+            $ticketTypes[$item->ticket_type_id]->increment('sold', $item->qty);
+        }
+
+        return true;
+    }
+
+    /**
+     * Tandai order sudah direfund. Tiketnya otomatis tidak berlaku karena
+     * check-in dan Tiket Saya hanya menerima order berstatus "paid".
+     */
+    private function refund(Order $order): void
+    {
+        // Kuota order expired/failed sudah dikembalikan saat order ditutup
+        $holdsQuota = in_array($order->status, ['pending', 'paid'], true);
+
+        $order->update(['status' => 'refunded']);
+
+        if ($holdsQuota) {
+            $order->releaseQuota();
+        }
     }
 
     /**

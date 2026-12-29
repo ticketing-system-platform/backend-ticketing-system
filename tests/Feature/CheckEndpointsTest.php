@@ -1285,21 +1285,21 @@ test('POST /api/admin/checkin performs ticket check-in with validation', functio
     $itemPending->tickets()->create(['code' => 'TKT-UNPAID-002']);
 
     // 1. Customer cannot check in
-    $this->actingAs($customer, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-VALID-001'])
+    $this->actingAs($customer, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-VALID-001', 'event_id' => $event->id])
         ->assertStatus(403);
 
     // 2. Ticket not found
-    $this->actingAs($admin, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-NOTFOUND'])
+    $this->actingAs($admin, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-NOTFOUND', 'event_id' => $event->id])
         ->assertStatus(404)
         ->assertJson(['message' => 'Tiket tidak ditemukan.']);
 
     // 3. Unpaid order
-    $this->actingAs($admin, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-UNPAID-002'])
+    $this->actingAs($admin, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-UNPAID-002', 'event_id' => $event->id])
         ->assertStatus(422)
         ->assertJson(['message' => 'Order tiket ini belum lunas.']);
 
     // 4. Successful check-in
-    $response = $this->actingAs($admin, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-VALID-001']);
+    $response = $this->actingAs($admin, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-VALID-001', 'event_id' => $event->id]);
     $response->assertStatus(200)
         ->assertJsonPath('data.code', 'TKT-VALID-001')
         ->assertJsonPath('message', 'Check-in berhasil.');
@@ -1307,7 +1307,7 @@ test('POST /api/admin/checkin performs ticket check-in with validation', functio
     expect($ticket->fresh()->checked_in_at)->not->toBeNull();
 
     // 5. Already checked in
-    $repeatResponse = $this->actingAs($admin, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-VALID-001']);
+    $repeatResponse = $this->actingAs($admin, 'sanctum')->postJson('/api/admin/checkin', ['code' => 'TKT-VALID-001', 'event_id' => $event->id]);
     $repeatResponse->assertStatus(422)
         ->assertJsonPath('data.code', 'TKT-VALID-001')
         ->assertJsonStructure(['message', 'data']);

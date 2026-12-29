@@ -21,13 +21,17 @@ class StatsController extends Controller
 
         $recentOrders = Order::with('user')->latest()->take(5)->get();
 
+        // Tiket dari order yang direfund sudah tidak berlaku
+        $validTickets = Ticket::whereRelation('orderItem.order', 'status', 'paid');
+
         return response()->json([
             'data' => [
                 'revenue' => (int) Order::where('status', 'paid')->sum('total'),
                 'paid_orders' => Order::where('status', 'paid')->count(),
                 'pending_orders' => Order::where('status', 'pending')->count(),
-                'tickets_issued' => Ticket::count(),
-                'tickets_checked_in' => Ticket::whereNotNull('checked_in_at')->count(),
+                'refunds_needed' => Order::needsRefund()->count(),
+                'tickets_issued' => $validTickets->count(),
+                'tickets_checked_in' => $validTickets->clone()->whereNotNull('checked_in_at')->count(),
                 'events' => EventResource::collection($events),
                 'recent_orders' => OrderResource::collection($recentOrders),
             ],

@@ -11,6 +11,7 @@ class EventController extends Controller
     public function index(Request $request)
     {
         $events = Event::published()
+            ->upcoming()
             ->with('ticketTypes')
             ->when($request->search, function ($query, $search) {
                 $query->where(function ($q) use ($search) {

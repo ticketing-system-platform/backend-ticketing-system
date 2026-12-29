@@ -20,6 +20,7 @@ class EventResource extends JsonResource
             'banner' => $this->banner,
             'banner_url' => $this->bannerUrl(),
             'status' => $this->status,
+            'on_sale' => $this->isOnSale(),
             'min_price' => $this->whenLoaded('ticketTypes', fn () => $this->ticketTypes->min('price')),
             'ticket_types' => TicketTypeResource::collection($this->whenLoaded('ticketTypes')),
             'tickets_type' => TicketTypeResource::collection($this->whenLoaded('ticketTypes')),

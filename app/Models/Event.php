@@ -29,6 +29,19 @@ class Event extends Model
         $query->where('status', 'published');
     }
 
+    public function scopeUpcoming(Builder $query): void
+    {
+        $query->where('start_at', '>', now());
+    }
+
+    /**
+     * Tiket dijual selama konser tayang dan belum dimulai.
+     */
+    public function isOnSale(): bool
+    {
+        return $this->status === 'published' && $this->start_at->isFuture();
+    }
+
     public function bannerUrl(): ?string
     {
         if (! $this->banner) {

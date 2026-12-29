@@ -17,8 +17,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('/events', [EventController::class, 'index']);
 Route::get('/events/{slug}', [EventController::class, 'show']);
 
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
+// Batas percobaan diatur di AppServiceProvider
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
 // Webhook Midtrans: dipanggil server Midtrans, keamanannya lewat signature_key
 Route::post('/midtrans/notification', MidtransNotificationController::class);
@@ -30,7 +31,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/me', [AuthController::class, 'updateProfile']);
 
     // Customer
-    Route::post('/checkout', CheckoutController::class);
+    Route::post('/checkout', CheckoutController::class)->middleware('throttle:checkout');
     Route::get('/orders', [OrderController::class, 'index']);
     Route::get('/orders/{order}', [OrderController::class, 'show']);
     Route::get('/my-tickets', MyTicketController::class);

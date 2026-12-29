@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  *
  * Contoh: php artisan midtrans:simulate INV-20261014-ABC123 settlement
  */
-#[Signature('midtrans:simulate {order_code} {status=settlement : settlement|pending|expire|cancel|deny}')]
+#[Signature('midtrans:simulate {order_code} {status=settlement : settlement|pending|expire|cancel|deny|refund}')]
 #[Description('[DEV] Kirim notifikasi Midtrans palsu (bertanda tangan) ke webhook lokal')]
 class SimulateMidtransNotification extends Command
 {
@@ -37,7 +37,7 @@ class SimulateMidtransNotification extends Command
         }
 
         $status = $this->argument('status');
-        $statusCode = in_array($status, ['settlement', 'capture']) ? '200' : ($status === 'pending' ? '201' : '202');
+        $statusCode = in_array($status, ['settlement', 'capture', 'refund']) ? '200' : ($status === 'pending' ? '201' : '202');
         // Midtrans mengirim gross_amount sebagai string dengan 2 desimal
         $grossAmount = number_format($order->total, 2, '.', '');
 

@@ -660,7 +660,8 @@
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
                   "const tickets = pm.response.json().data;",
-                  "if (tickets.length) pm.collectionVariables.set('ticket_code', tickets[0].code);"
+                  "if (tickets.length) pm.collectionVariables.set('ticket_code', tickets[0].code);",
+                  "if (tickets.length) pm.collectionVariables.set('event_id', tickets[0].event.id);"
                 ]
               }
             }
@@ -783,7 +784,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"{{ticket_code}}\"\n}",
+              "raw": "{\n  \"code\": \"{{ticket_code}}\",\n  \"event_id\": {{event_id}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -839,7 +840,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"{{ticket_code}}\"\n}",
+              "raw": "{\n  \"code\": \"{{ticket_code}}\",\n  \"event_id\": {{event_id}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
