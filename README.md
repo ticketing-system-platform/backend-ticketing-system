@@ -4,12 +4,14 @@
   <p><strong>High-Performance Event Ticketing & Reservation RESTful API Engine</strong></p>
   <p><em>Equipped with Pessimistic Quota Locking, Midtrans Snap Payment Gateway, Secure Webhook Verification, Automated Ticket Issuance & QR Generation.</em></p>
 
+  <p><strong><a href="https://warticket.my.id">Buka situs live</a></strong> · <a href="https://warticket.my.id/login">Coba akun demo User atau Admin</a></p>
+
   <p>
     <a href="https://laravel.com"><img src="https://img.shields.io/badge/Framework-Laravel%2013-FF2D20?style=flat-square&logo=laravel" alt="Laravel 13" /></a>
     <a href="https://www.php.net"><img src="https://img.shields.io/badge/Language-PHP%208.4-777BB4?style=flat-square&logo=php" alt="PHP 8.4" /></a>
     <a href="https://laravel.com/docs/sanctum"><img src="https://img.shields.io/badge/Auth-Laravel%20Sanctum-F58220?style=flat-square" alt="Sanctum" /></a>
     <a href="https://midtrans.com"><img src="https://img.shields.io/badge/Payment-Midtrans%20Snap-002B49?style=flat-square" alt="Midtrans" /></a>
-    <a href="https://pestphp.com"><img src="https://img.shields.io/badge/Tests-41%2F41%20Passed-10B981?style=flat-square&logo=pest" alt="Pest Tests" /></a>
+    <a href="https://pestphp.com"><img src="https://img.shields.io/badge/Tests-100%2B%20Pest-10B981?style=flat-square&logo=pest" alt="Pest Tests" /></a>
     <a href="https://www.mysql.com"><img src="https://img.shields.io/badge/Database-MySQL%208-4479A1?style=flat-square&logo=mysql" alt="MySQL 8" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -165,7 +167,7 @@ Proyek ini dilengkapi dengan suite pengujian end-to-end terintegrasi menggunakan
 ```bash
 php artisan test
 ```
-* **Hasil Pengujian**: `41 passed (190 assertions)` mencakup alur autentikasi, transaksi concurrency locking, webhook simulation, simulasi CLI, dan verifikasi endpoint admin.
+* **Cakupan**: lebih dari 100 tes, mencakup alur autentikasi, transaksi concurrency locking, webhook simulation, simulasi CLI, dan verifikasi endpoint admin.
 
 ---
 
