@@ -22,9 +22,13 @@ class AccountEmailController extends Controller
 {
     private const INVALID_LINK = 'Tautan sudah kedaluwarsa atau tidak berlaku. Minta tautan baru.';
 
+    private const DEMO_PASSWORD = 'Kata sandi akun demo tidak bisa diganti.';
+
     // POST /api/forgot-password
     public function forgot(ForgotPasswordRequest $request): JsonResponse
     {
+        abort_if((bool) Password::getUser($request->validated())?->isDemo(), 403, self::DEMO_PASSWORD);
+
         Password::sendResetLink($request->validated(), function (User $user, string $token): void {
             Mail::queue(new ResetPasswordMail($user, $token));
         });
@@ -40,6 +44,8 @@ class AccountEmailController extends Controller
     public function reset(ResetPasswordRequest $request): JsonResponse
     {
         $status = Password::reset($request->validated(), function (User $user, string $password): void {
+            abort_if($user->isDemo(), 403, self::DEMO_PASSWORD);
+
             DB::transaction(function () use ($user, $password): void {
                 // Tautan ini hanya bisa didapat dari kotak masuknya, jadi emailnya terbukti benar
                 $user->forceFill([

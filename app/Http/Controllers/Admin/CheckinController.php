@@ -39,10 +39,14 @@ class CheckinController extends Controller
 
         // 4. Tiket belum pernah dipakai. Pengecekan dan penandaan dilakukan dalam satu query,
         // sehingga dua petugas yang memindai bersamaan tidak bisa sama-sama berhasil.
+        // Akun demo hanya melihat hasilnya, supaya tiket yang sama bisa dicoba pengunjung lain.
         $checkedInAt = now();
-        $accepted = Ticket::whereKey($ticket->id)
-            ->whereNull('checked_in_at')
-            ->update(['checked_in_at' => $checkedInAt]);
+        $demo = $request->user()->isDemo();
+        $accepted = $demo
+            ? $ticket->checked_in_at === null
+            : Ticket::whereKey($ticket->id)
+                ->whereNull('checked_in_at')
+                ->update(['checked_in_at' => $checkedInAt]);
 
         if (! $accepted) {
             $ticket->refresh();
@@ -55,6 +59,8 @@ class CheckinController extends Controller
 
         $ticket->checked_in_at = $checkedInAt;
 
-        return (new TicketResource($ticket))->additional(['message' => 'Check-in berhasil.']);
+        return (new TicketResource($ticket))->additional([
+            'message' => $demo ? 'Check-in berhasil (mode demo, tidak disimpan).' : 'Check-in berhasil.',
+        ]);
     }
 }

@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('/events', [EventController::class, 'index']);
 Route::get('/events/{slug}', [EventController::class, 'show']);
 
+// Halaman login menampilkan tombol akun demo hanya jika mode ini aktif
+Route::get('/demo', fn () => ['data' => ['enabled' => config('demo.enabled')]]);
+
 // Batas percobaan diatur di AppServiceProvider
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -45,12 +48,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/orders/{order}', [OrderController::class, 'show']);
     Route::get('/my-tickets', MyTicketController::class);
 
-    // Admin: prefix /api/admin + wajib role admin
-    Route::middleware('role:admin')->prefix('admin')->group(function () {
+    // Admin: prefix /api/admin + wajib role admin. Akun demo hanya bisa melihat.
+    Route::middleware(['role:admin', 'demo.readonly'])->prefix('admin')->group(function () {
         Route::apiResource('events', Admin\EventController::class);
         Route::apiResource('ticket-types', Admin\TicketTypeController::class);
         Route::get('orders', [Admin\OrderController::class, 'index']);
-        Route::post('checkin', Admin\CheckinController::class);
+        // Boleh dicoba akun demo, karena controller-nya tidak menyimpan hasil scan akun itu
+        Route::post('checkin', Admin\CheckinController::class)->withoutMiddleware('demo.readonly');
         Route::get('stats', Admin\StatsController::class);
     });
 });

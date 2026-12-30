@@ -42,9 +42,11 @@ class OrderService
             // Kunci akun supaya checkout bersamaan tidak melewati batas order pending
             User::whereKey($user->id)->lockForUpdate()->first();
 
-            if ($user->orders()->where('status', 'pending')->count() >= self::MAX_PENDING_ORDERS) {
+            $maxPending = $user->isDemo() ? config('demo.max_pending_orders') : self::MAX_PENDING_ORDERS;
+
+            if ($user->orders()->where('status', 'pending')->count() >= $maxPending) {
                 throw ValidationException::withMessages([
-                    'items' => 'Anda masih memiliki '.self::MAX_PENDING_ORDERS.' pesanan yang menunggu pembayaran. '
+                    'items' => 'Anda masih memiliki '.$maxPending.' pesanan yang menunggu pembayaran. '
                         .'Selesaikan pembayarannya atau tunggu hingga kedaluwarsa.',
                 ]);
             }
@@ -362,6 +364,50 @@ class OrderService
         }
 
         return $count;
+    }
+
+    /**
+     * Hapus pesanan percobaan akun demo yang berumur lebih dari sehari, lalu kembalikan kuotanya.
+     * Beberapa pesanan lunas terbaru disimpan supaya dashboard dan Tiket Saya tidak kosong.
+     * Dipanggil oleh scheduler lewat command demo:cleanup.
+     */
+    public function deleteOldDemoOrders(): int
+    {
+        $orders = Order::whereHas('user', fn ($user) => $user->whereIn('email', config('demo.accounts')));
+
+        $keptIds = $orders->clone()
+            ->where('status', 'paid')
+            ->latest()
+            ->latest('id')
+            ->take(config('demo.kept_orders'))
+            ->pluck('id');
+
+        // Order pending ditutup lebih dulu oleh orders:expire
+        $orderIds = $orders->clone()
+            ->where('status', '!=', 'pending')
+            ->where('created_at', '<', now()->subDay())
+            ->whereKeyNot($keptIds)
+            ->pluck('id');
+
+        foreach ($orderIds as $id) {
+            DB::transaction(function () use ($id) {
+                $order = Order::lockForUpdate()->find($id);
+
+                foreach ($order?->items ?? [] as $item) {
+                    // Order yang ditutup sudah mengembalikan kuotanya, kecuali kursi yang telanjur check-in
+                    $seats = $order->status === 'paid'
+                        ? $item->qty
+                        : $item->tickets()->whereNotNull('checked_in_at')->count();
+
+                    TicketType::whereKey($item->ticket_type_id)->decrement('sold', $seats);
+                }
+
+                // Item, tiket, dan catatan pembayarannya ikut terhapus (cascade)
+                $order?->delete();
+            });
+        }
+
+        return $orderIds->count();
     }
 
     private function generateOrderCode(): string

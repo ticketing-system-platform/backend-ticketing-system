@@ -11,3 +11,6 @@ Artisan::command('inspire', function () {
 // Setiap menit: batalkan order pending yang sudah lewat batas waktu bayar.
 // Jalankan saat development dengan: php artisan schedule:work
 Schedule::command('orders:expire')->everyMinute();
+
+// Hanya bekerja jika DEMO_MODE=true
+Schedule::command('demo:cleanup')->dailyAt('03:00');

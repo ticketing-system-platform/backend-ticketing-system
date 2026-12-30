@@ -18,11 +18,12 @@ class OrderController extends Controller
             ->when($request->status, fn ($query, $status) => $status === 'needs_refund'
                 ? $query->needsRefund()
                 : $query->where('status', $status))
-            ->when($request->search, function ($query, $search) {
-                $query->where(function ($q) use ($search) {
+            ->when($request->search, function ($query, $search) use ($request) {
+                $query->where(function ($q) use ($request, $search) {
                     $q->where('order_code', 'like', "%{$search}%")
                         ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%")
-                            ->orWhere('email', 'like', "%{$search}%"));
+                            // Akun demo melihat email yang disamarkan, jadi tidak boleh menebaknya lewat pencarian
+                            ->when(! $request->user()->isDemo(), fn ($u) => $u->orWhere('email', 'like', "%{$search}%")));
                 });
             })
             ->latest()

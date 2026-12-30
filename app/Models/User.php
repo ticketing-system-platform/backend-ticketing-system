@@ -49,4 +49,20 @@ class User extends Authenticatable
     {
         return $this->role === 'admin';
     }
+
+    /**
+     * Akun yang dipakai bersama oleh pengunjung situs demo (lihat config/demo.php).
+     */
+    public function isDemo(): bool
+    {
+        return config('demo.enabled') && in_array($this->email, config('demo.accounts'), true);
+    }
+
+    /**
+     * Akun demo tidak punya kotak masuk, jadi tidak diminta memverifikasi emailnya.
+     */
+    public function hasVerifiedEmail(): bool
+    {
+        return $this->isDemo() || parent::hasVerifiedEmail();
+    }
 }
