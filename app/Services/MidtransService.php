@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\OrderItem;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Midtrans\Config;
 use Midtrans\Snap;
@@ -59,6 +61,29 @@ class MidtransService
         ];
 
         return Snap::getSnapToken($params);
+    }
+
+    /**
+     * Baca status transaksi langsung dari Midtrans, tanpa menunggu webhook.
+     * Null berarti belum ada transaksi, misalnya pelanggan belum memilih metode bayar.
+     *
+     * @return array<string, mixed>|null
+     *
+     * @throws ConnectionException
+     */
+    public function fetchStatus(Order $order): ?array
+    {
+        $status = Http::withBasicAuth((string) config('midtrans.server_key'), '')
+            ->acceptJson()
+            ->connectTimeout(3)
+            ->timeout(5)
+            ->get(Config::getBaseUrl().'/v2/'.rawurlencode($order->order_code).'/status')
+            ->json();
+
+        // Midtrans tetap menjawab HTTP 200 untuk transaksi yang tidak ditemukan
+        return is_array($status)
+            && ($status['order_id'] ?? null) === $order->order_code
+            && isset($status['transaction_status'], $status['gross_amount']) ? $status : null;
     }
 
     /**

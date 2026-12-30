@@ -8,6 +8,9 @@ use App\Models\Order;
 use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -113,8 +116,51 @@ class OrderService
     }
 
     /**
-     * Proses notifikasi (webhook) dari Midtrans.
-     * Signature sudah diverifikasi di controller sebelum method ini dipanggil.
+     * Cocokkan order pending dengan status di Midtrans, untuk webhook yang terlambat atau
+     * tidak pernah sampai. Gangguan di sini tidak boleh menggagalkan halaman yang memanggilnya.
+     */
+    public function syncWithMidtrans(Order $order): void
+    {
+        if ($order->status !== 'pending') {
+            return;
+        }
+
+        rescue(function () use ($order) {
+            // Halaman status bertanya setiap 5 detik, dan bisa terbuka di beberapa tab
+            $throttle = 'midtrans-status:'.$order->id;
+            if (! Cache::add($throttle, true, 4)) {
+                return;
+            }
+
+            try {
+                $status = $this->midtrans->fetchStatus($order);
+            } catch (ConnectionException) {
+                // Jangan membuat setiap permintaan ikut menunggu selama Midtrans tidak bisa dihubungi
+                Cache::put($throttle, true, 30);
+
+                return;
+            }
+
+            // Status lain (pending, deny) tidak mengubah order, jadi tidak perlu dicatat berulang kali
+            $final = match ($status['transaction_status'] ?? null) {
+                'settlement', 'expire' => true,
+                'capture' => ($status['fraud_status'] ?? 'accept') === 'accept',
+                default => false,
+            };
+
+            if ($final) {
+                $this->handleNotification(Arr::only($status, [
+                    'order_id', 'gross_amount', 'status_code', 'transaction_status',
+                    'transaction_id', 'payment_type', 'fraud_status', 'currency',
+                ]));
+                $order->refresh();
+            }
+        });
+    }
+
+    /**
+     * Proses notifikasi (webhook) dari Midtrans, atau status yang dibaca syncWithMidtrans().
+     * Signature webhook sudah diverifikasi di controller sebelum method ini dipanggil.
      */
     public function handleNotification(array $payload): void
     {
@@ -301,6 +347,9 @@ class OrderService
         $count = 0;
 
         foreach ($orderIds as $id) {
+            // Jangan menutup order yang sudah dibayar tetapi webhook-nya tidak sampai
+            $this->syncWithMidtrans(Order::find($id));
+
             DB::transaction(function () use ($id, &$count) {
                 $order = Order::lockForUpdate()->find($id);
 

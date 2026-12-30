@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\MidtransService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
@@ -279,3 +280,88 @@ test('ticket types cannot be free because Midtrans rejects zero amounts', functi
     $this->putJson("/api/admin/ticket-types/{$type->id}", [...$free, 'price' => 1])
         ->assertOk()->assertJsonPath('data.price', 1);
 });
+
+/** Jawaban API status Midtrans untuk sebuah order. */
+function midtransStatus(Order $order, string $status, array $extra = []): array
+{
+    return [
+        'order_id' => $order->order_code,
+        'status_code' => '200',
+        'gross_amount' => $order->total.'.00',
+        'transaction_status' => $status,
+        'transaction_id' => 'trx-1',
+        'payment_type' => 'bank_transfer',
+        ...$extra,
+    ];
+}
+
+it('membaca status dari Midtrans saat webhook tidak pernah sampai', function () {
+    Mail::fake();
+    $order = heldOrder(concertTicket());
+    Http::fake(['api.sandbox.midtrans.com/*' => Http::response(midtransStatus($order, 'settlement'))]);
+
+    foreach ([1, 2] as $visit) {
+        $this->actingAs($order->user)->getJson("/api/orders/{$order->order_code}")
+            ->assertOk()->assertJsonPath('data.status', 'paid')->assertJsonCount(2, 'data.items.0.tickets');
+    }
+    // Webhook yang datang belakangan tidak menerbitkan tiket lagi
+    notifyMidtrans($order, 'settlement');
+
+    expect(Ticket::count())->toBe(2)->and($order->payments()->count())->toBe(1);
+    Mail::assertQueued(PaymentSuccessMail::class, 1);
+    Http::assertSentCount(1);
+    Http::assertSent(fn ($request) => $request->url() === "https://api.sandbox.midtrans.com/v2/{$order->order_code}/status");
+});
+
+it('menampilkan tiket di Tiket Saya walaupun webhook tidak sampai', function () {
+    Mail::fake();
+    $type = concertTicket();
+    $order = heldOrder($type);
+    $other = heldOrder($type, 1);
+    Http::fake(["*/{$order->order_code}/status" => Http::response(midtransStatus($order, 'settlement'))]);
+
+    $this->actingAs($order->user)->getJson('/api/my-tickets')->assertOk()->assertJsonCount(2, 'data');
+
+    expect($other->fresh()->status)->toBe('pending');
+    Http::assertSentCount(1);
+});
+
+it('tidak menandai kedaluwarsa pesanan yang sudah dibayar', function () {
+    Mail::fake();
+    $type = concertTicket();
+    [$paid, $unpaid] = [heldOrder($type), heldOrder($type, 1)];
+    Order::query()->update(['expires_at' => now()->subMinutes(6)]);
+    Http::fake([
+        "*/{$paid->order_code}/status" => Http::response(midtransStatus($paid, 'settlement')),
+        '*' => Http::response(['status_code' => '404', 'status_message' => "Transaction doesn't exist."]),
+    ]);
+
+    $this->artisan('orders:expire')->assertSuccessful();
+
+    expect($paid->fresh()->status)->toBe('paid')
+        ->and($unpaid->fresh()->status)->toBe('expired')
+        ->and($type->fresh()->sold)->toBe(2);
+});
+
+it('tetap menampilkan pesanan pending bila Midtrans belum memberi hasil akhir', function (Closure $reply) {
+    $order = heldOrder(concertTicket());
+    Http::fake(['*' => $reply($order)]);
+
+    // Berkali-kali, karena halaman status bertanya terus selama order pending
+    foreach ([0, 5] as $seconds) {
+        $this->travel($seconds)->seconds();
+        $this->actingAs($order->user)->getJson("/api/orders/{$order->order_code}")
+            ->assertOk()->assertJsonPath('data.status', 'pending');
+    }
+
+    expect($order->payments()->count())->toBe(0)->and(Ticket::count())->toBe(0);
+})->with([
+    'belum dibayar' => fn () => fn (Order $order) => Http::response(midtransStatus($order, 'pending')),
+    'percobaan ditolak' => fn () => fn (Order $order) => Http::response(midtransStatus($order, 'deny')),
+    'kartu ditinjau' => fn () => fn (Order $order) => Http::response(midtransStatus($order, 'capture', ['fraud_status' => 'challenge'])),
+    'nominal berbeda' => fn () => fn (Order $order) => Http::response(midtransStatus($order, 'settlement', ['gross_amount' => '1.00'])),
+    'order lain' => fn () => fn (Order $order) => Http::response(midtransStatus($order, 'settlement', ['order_id' => 'INV-LAIN'])),
+    'belum ada transaksi' => fn () => fn () => Http::response(['status_code' => '404']),
+    'Midtrans galat' => fn () => fn () => Http::response('<html>', 502),
+    'Midtrans tidak bisa dihubungi' => fn () => fn () => Http::failedConnection(),
+]);
